@@ -1,0 +1,107 @@
+name: SIS CI Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  lint-and-policy:
+    name: ShellCheck & Repo Policy
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify docker-compose.yml is not present
+        run: |
+          if find . -maxdepth 3 \( -name "docker-compose.yml" -o -name "docker-compose.yaml" -o -name "compose.yml" -o -name "compose.yaml" \) | grep -q .; then
+            echo "ERROR: Docker Compose files are prohibited in this project."
+            exit 1
+          fi
+          echo "OK: No Docker Compose files found."
+
+      - name: Install ShellCheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: Run ShellCheck on Bash orchestration scripts and CLI wrapper
+        run: shellcheck -x scripts/*.sh sis
+
+  build-and-test:
+    name: C++17 Build, Unit & Integration Tests
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:latest
+        env:
+          POSTGRES_DB: sis_db
+          POSTGRES_USER: sis_user
+          POSTGRES_PASSWORD: sis_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sis_user -d sis_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install C++ build dependencies and libpqxx
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config libpqxx-dev libpq-dev
+
+      - name: Configure and build with CMake
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+
+      - name: Run Unit and PostgreSQL Integration Tests (CTest)
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_NAME: sis_db
+          DB_USER: sis_user
+          DB_PASSWORD: sis_test_password
+        run: ctest --test-dir build --output-on-failure --verbose
+
+  docker-orchestration-e2e:
+    name: Docker & Bash Orchestration E2E
+    runs-on: ubuntu-24.04
+    needs: [lint-and-policy, build-and-test]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Make orchestration scripts executable
+        run: chmod +x scripts/*.sh sis
+
+      - name: Verify idempotent start.sh (run twice)
+        run: |
+          ./scripts/start.sh
+          ./scripts/start.sh
+          ./scripts/status.sh
+
+      - name: Run full CLI CRUD cycle inside containers
+        run: |
+          ./sis add --id 1001 --name Ali --surname Yilmaz --dept CSE --email ali@school.edu
+          ./sis list
+          ./sis update --id 1001 --email ali.yilmaz@school.edu
+          ./sis list
+          ./sis delete --id 1001
+          ./sis list
+
+      - name: Run unit & integration tests inside application container
+        run: |
+          docker exec sis-app /usr/local/bin/sis_unit_tests
+          docker exec sis-app /usr/local/bin/sis_integration_tests
+
+      - name: Verify stop.sh and reset.sh
+        if: always()
+        run: |
+          ./scripts/stop.sh
+          ./scripts/reset.sh
+          ./scripts/status.sh
