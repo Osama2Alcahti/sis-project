@@ -1,0 +1,15 @@
+.git
+.github
+.gitignore
+.gitattributes
+.env
+build/
+*.log
+logs/
+docs/
+README.md
+INSTALL.md
+MANUAL.md
+LICENSE
+scripts/
+sis
