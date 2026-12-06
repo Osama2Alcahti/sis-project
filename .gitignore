@@ -1,0 +1,27 @@
+# Environment secrets
+.env
+
+# Build artifacts
+build/
+cmake-build-*/
+*.o
+*.obj
+*.a
+*.so
+*.exe
+sis_app
+unit_tests
+integration_tests
+
+# Logs and temporary files
+*.log
+logs/
+tmp/
+.DS_Store
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
